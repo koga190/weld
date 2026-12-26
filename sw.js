@@ -1,36 +1,36 @@
-// 公開先ごとにキャッシュを分ける
-const cacheName = 'weld-7-' + self.registration.scope
+//==================================================
+// 溶接パス間温度測定　第8号　オフライン起動
+//==================================================
 
-// アプリの更新時は上の版番号も変更する。
-// 下の一覧に測定記録やCSVは含めない。
-const files = [
-  './',
-  'index.html',
-  'app.js',
-  'manifest.webmanifest',
-  '192.png',
-  '512.png'
-]
+// 【1】版番号と公開先でキャッシュを区別する。CSVは含めない。
+const 保存庫名 = "weld-8-" + self.registration.scope;
+const 保存対象 = [
+    "./",
+    "index.html",
+    "app.js",
+    "manifest.webmanifest",
+    "192.png",
+    "512.png"
+];
 
-// 初回のオンライン起動時に必要なファイルをまとめて保存する
-async function prepare() {
-  const cache = await caches.open(cacheName)
-  await cache.addAll(files)
+// 【2】通信できるときにアプリ一式を保存する
+async function 起動準備() {
+    const 保存庫 = await caches.open(保存庫名);
+    await 保存庫.addAll(保存対象);
 }
 
-// インストール処理はファイルの保存が終わるまで待つ。
-self.oninstall = event => {
-  event.waitUntil(prepare())
+self.oninstall = function (イベント) {
+    イベント.waitUntil(起動準備());
+};
+
+// 【3】保存済みなら端末から読み、見つからなければ通信する
+async function ファイル取得(要求) {
+    const 保存庫 = await caches.open(保存庫名);
+    const 保存済み = await 保存庫.match(要求);
+    if (保存済み) return 保存済み;
+    return fetch(要求);
 }
 
-// オフラインでも計測画面を開けるよう、保存済みファイルを優先する
-async function load(request) {
-  const cache = await caches.open(cacheName)
-  const saved = await cache.match(request)
-  return saved || fetch(request)
-}
-
-// 画面や画像を要求されたら上の load 関数で応答する。
-self.onfetch = event => {
-  event.respondWith(load(event.request))
-}
+self.onfetch = function (イベント) {
+    イベント.respondWith(ファイル取得(イベント.request));
+};

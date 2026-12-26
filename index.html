@@ -8,7 +8,12 @@
 <link rel="apple-touch-icon" href="512.png">
 <title>溶接パス間温度測定</title>
 <style>
-/* iPhoneでも閲覧中の測定値を通常と同じ文字色で表示 */
+/*==================================================
+  第8号　画面の書式（CSS）
+==================================================*/
+/*--------------------------------------------------
+  iPhoneでも閲覧中の測定値を通常と同じ文字色で表示
+--------------------------------------------------*/
 button[data-k]:disabled,
 #slag:disabled {
   opacity: 1;
@@ -16,7 +21,9 @@ button[data-k]:disabled,
   -webkit-text-fill-color: #18364d;
 }
 
-/* テンキーと同じ高さを確保して下端の操作位置を維持 */
+/*--------------------------------------------------
+  テンキーと同じ高さを確保して下端の操作位置を維持
+--------------------------------------------------*/
 #keypad[hidden] {
   display: none;
 }
@@ -37,7 +44,9 @@ button[data-k]:disabled,
   box-sizing: border-box;
 }
 
-/* 画面全体の標準文字と背景色 */
+/*--------------------------------------------------
+  画面全体の標準文字と背景色
+--------------------------------------------------*/
 body {
   margin: 0;
   background: #e6edf4;
@@ -46,7 +55,9 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* スマホ画面の最大幅と上下の余白 */
+/*--------------------------------------------------
+  スマホ画面の最大幅と上下の余白
+--------------------------------------------------*/
 main {
   max-width: 370px;
   margin: auto;
@@ -56,29 +67,53 @@ main {
   gap: 6px;
 }
 
-h1,section,nav {
+h1,section,
+nav {
   background: #c3e8f6;
   margin: 0;
   padding: 7px;
   border-radius: 6px;
 }
 
-/* 画面タイトル */
+/*--------------------------------------------------
+  画面タイトル
+--------------------------------------------------*/
 h1 {
+  /* 左右に同じ幅を確保して、タイトルを中央に保つ */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   text-align: center;
   color: #003e74;
-  font-size: 22px;
+  font-size: min(22px, 6.5vw);
   padding: 4px;
 }
 
-div,footer {
+h1 span {
+  grid-column: 2;
+}
+
+/* タイトル右端の版番号 */
+h1 small {
+  grid-column: 3;
+  justify-self: end;
+  margin-right: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+div,
+footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 5px;
 }
 
-/* すべてのボタンの基本形 */
+/*--------------------------------------------------
+  すべてのボタンの基本形
+--------------------------------------------------*/
 button {
   touch-action: manipulation;
   background: white;
@@ -100,8 +135,11 @@ button:active {
   transform: translateY(1px);
 }
 
-/* 入力欄とテンキーの文字サイズ */
-[data-k],nav button {
+/*--------------------------------------------------
+  入力欄とテンキーの文字サイズ
+--------------------------------------------------*/
+[data-k],
+nav button {
   font-size: 22px;
 }
 
@@ -110,7 +148,9 @@ button.sel {
   outline: 2px solid #006eba;
 }
 
-/* 上部の黒枠。計測中の状態を表示 */
+/*--------------------------------------------------
+  上部の黒枠。計測中の状態を表示
+--------------------------------------------------*/
 header {
   background: #112636;
   color: #fff;
@@ -119,19 +159,25 @@ header {
   font-size: 14px;
 }
 
-/* 経過時間、溶接時間、待機時間 */
+/*--------------------------------------------------
+  経過時間、溶接時間、待機時間
+--------------------------------------------------*/
 #clock {
   color: #92edd6;
   font-size: 15px;
 }
 
-/* 中央のパス別データ */
+/*--------------------------------------------------
+  中央のパス別データ
+--------------------------------------------------*/
 section {
   display: grid;
   gap: 6px;
 }
 
-/* スラグ除去ボタン */
+/*--------------------------------------------------
+  スラグ除去ボタン
+--------------------------------------------------*/
 #slag {
   background: #fff1c9;
   font-size: 15px;
@@ -140,7 +186,9 @@ section {
   padding: 0 10px;
 }
 
-/* テンキーの4列配置 */
+/*--------------------------------------------------
+  テンキーの4列配置
+--------------------------------------------------*/
 nav {
   display: grid;
   grid-template-columns: repeat(4,1fr);
@@ -151,7 +199,9 @@ nav button {
   height: clamp(42px,6.3svh,56px);
 }
 
-/* 4番目は末尾削除、8番目はクリア */
+/*--------------------------------------------------
+  4番目は末尾削除、8番目はクリア
+--------------------------------------------------*/
 nav button:nth-child(4) {
   background: #a9d0ee;
 }
@@ -160,7 +210,9 @@ nav button:nth-child(8) {
   background: #ffe3cd;
 }
 
-/* Ent は右下の2段分 */
+/*--------------------------------------------------
+  Ent は右下の2段分
+--------------------------------------------------*/
 nav button:last-child {
   grid-area: 3/4/5/5;
   height: auto;
@@ -168,8 +220,11 @@ nav button:last-child {
   color: white;
 }
 
-/* 下段の操作ボタンとパス開始・終了 */
-footer button,#start,#end {
+/*--------------------------------------------------
+  下段の操作ボタンとパス開始・終了
+--------------------------------------------------*/
+footer button,#start,
+#end {
   background: #337521;
   color: white;
 }
@@ -187,14 +242,19 @@ footer button {
   font-size: 15px;
 }
 
-/* 第〇パス目の文字サイズ。大きくする例は 22px */
+/*--------------------------------------------------
+  第〇パス目の文字サイズ。第8号は 22px
+--------------------------------------------------*/
 #pass {
   font-size: 22px;
   font-weight: bold;
 }
 
-/* 前後のパスに移動するボタン */
-#prev,#forward {
+/*--------------------------------------------------
+  前後のパスに移動するボタン
+--------------------------------------------------*/
+#prev,
+#forward {
   max-width: 63px;
 }
 
@@ -202,7 +262,9 @@ small {
   font-size: 14px;
 }
 
-/* 試験体完了ボタン */
+/*--------------------------------------------------
+  試験体完了ボタン
+--------------------------------------------------*/
 #finish {
   float: right;
   background: #ffe687;
@@ -216,7 +278,9 @@ header {
   display: flow-root;
 }
 
-/* 記録保存のダイアログ */
+/*--------------------------------------------------
+  記録保存のダイアログ
+--------------------------------------------------*/
 dialog {
   border: 0;
   border-radius: 10px;
@@ -235,7 +299,9 @@ dialog::backdrop {
   background: #10203588;
 }
 
-/* パス終了までは操作不可。文字の濃さは保つ */
+/*--------------------------------------------------
+  パス終了までは操作不可。文字の濃さは保つ
+--------------------------------------------------*/
 #finish:disabled {
   opacity: 1;
   background: #dce4ec;
@@ -244,7 +310,9 @@ dialog::backdrop {
   border: 2px dashed #76899a;
 }
 
-/* 幅350px以下の端末だけ文字を小さくする */
+/*--------------------------------------------------
+  幅350px以下の端末だけ文字を小さくする
+--------------------------------------------------*/
 @media(max-width:350px) {
   #clock {
     font-size: 13px;
@@ -261,14 +329,17 @@ dialog::backdrop {
 </head>
 <body>
   <main>
-    <h1>溶接パス間温度測定</h1>
+    <h1>
+      <span>溶接パス間温度測定</span>
+      <small>Ver.8</small>
+    </h1>
 
     <!-- 試験体の寸法。data-k は app.js の入力項目名 -->
     <div>
       板厚
-      <button data-k="t"></button>
+      <button data-k="板厚"></button>
       溶接長さ
-      <button data-k="l"></button>
+      <button data-k="溶接長さ"></button>
       mm
     </div>
 
@@ -290,15 +361,15 @@ dialog::backdrop {
 
         <button id="prev">＜</button>
 
-        <!-- 第〇パス目。内容は app.js の draw 関数で更新 -->
+        <!-- 第〇パス目。内容は app.js の 画面更新 関数で更新 -->
         <strong id="pass"></strong>
         <button id="forward">＞</button>
       </div>
       <div>
         電流
-        <button data-k="a"></button>
+        <button data-k="電流"></button>
         A　電圧
-        <button data-k="v"></button>
+        <button data-k="電圧"></button>
         V
       </div>
       <div>
@@ -307,9 +378,9 @@ dialog::backdrop {
       </div>
       <div>
         開始
-        <button data-k="b"></button>
+        <button data-k="開始温度"></button>
         終了
-        <button data-k="e"></button>
+        <button data-k="終了温度"></button>
       </div>
       <small id="times"></small>
       <div>

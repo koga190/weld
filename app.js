@@ -1,459 +1,707 @@
-'use strict'
+//==================================================
+// 溶接パス間温度測定　第8号
+//==================================================
+"use strict";
 
-// 画面部品の取得。例：$("pass") は第〇パス目の表示欄。
-const $=id=>document.getElementById(id)
-// パスの初期値。電流 a と電圧 v だけを引き継ぐ。b は開始温度、e は終了温度。
-const blank=(p={})=>({a:p.a||'',v:p.v||'',b:'',e:'',slag:false})
+//==================================================
+// 【1】画面部品と入力順序
+//==================================================
 
-// 試験体の初期値。t は板厚、l は溶接長さ（いずれも mm）。
-const sample=(l='',p)=>({t:'',l,rows:[blank(p)]})
-// i は試験体、j は表示パス。どちらも 0 から数える。
-let data = [sample()]
-let i = 0
-let j = 0
-let origin = null   // 第1パスの開始時刻
-let view = false    // 記録の閲覧中だけ true
-let backup          // 閲覧前に退避した入力内容
+const 取得 = id => document.getElementById(id);
+const 数値欄一覧 = document.querySelectorAll("[data-k]");
+const 完了ボタン = 取得("finish");
+const 開始ボタン = 取得("start");
+const 終了ボタン = 取得("end");
+const 読込ボタン = 取得("read");
+const 保存ボタン = 取得("save");
+const 前ボタン = 取得("prev");
+const 次ボタン = 取得("forward");
+const 除去ボタン = 取得("slag");
+const 試験体ボタン = 取得("next");
+const 保存画面 = 取得("exportBox");
+const ファイル欄 = 取得("file");
 
-let key = 't'       // 最初の入力欄は板厚
-let buf = ''        // 確定前の入力
-let dirty = false   // 入力に変更があれば true
+// 1-1　Ent を押したときの移動先
+const 次の入力欄 = {
+    板厚: "溶接長さ",
+    溶接長さ: "電流",
+    電流: "電圧",
+    電圧: "開始温度",
+    開始温度: "終了温度",
+    終了温度: "電流"
+};
 
-// 表示している行 row と、計時対象の最終行 last を区別する。
-const sheet = () => data[i]
-const row = () => sheet().rows[j]
-const last = () => sheet().rows.at(-1)
-const running=()=>last().s!=null && last().f==null
-const target=k=>'tl'.includes(k)?sheet():row()
+//==================================================
+// 【2】試験体とパスの記録
+//==================================================
 
-// 第1パス開始からの累積秒。ミリ秒を秒に直し、小数部を切り捨てる。
-const elapsed=()=>origin===null?0:Math.floor((Date.now()-origin)/1000)
-
-// 合計秒を「分:秒」に変換する。未計測と0秒を区別する。
-function fmt(n){
-  if(n == null) return '—'
-
-  const minutes = String(Math.floor(n / 60)).padStart(2, '0')
-  const seconds = String(n % 60).padStart(2, '0')
-
-  return minutes + ':' + seconds
-}
-// 記録用紙 D22、E22 と同じ順序で丸める
-function result(d,p){
-  if(p.f==null)return ['','']
-
-  // 溶接速度を小数第1位に丸めてから入熱量を計算する。
-  const round=x=>(Math.round(x*10+1e-9)/10).toFixed(1)
-  const speed=round(d.l*6/(p.f-p.s))
-  return [speed,p.a&&p.v&&+speed?round(60*p.a*p.v/speed/1000):'']
-}
-// 黒枠の時計を更新。完了後は最終パスの終了秒 f で固定する。
-function tick(){
-  if(sheet().done&&!view){
-    $('status').textContent='試験体 '+(i+1)+'　完了'
-    $('clock').textContent='経過 '+fmt(last().f)
-    return
-  }
-  const n=view?row().f:elapsed()
-  let status = '　溶接待機中'
-
-  if(view){
-    status = '　閲覧専用'
-  }else if(running()){
-    status = '　第' + sheet().rows.length + 'パス目溶接中'
-  }
-
-  $('status').textContent = '試験体 ' + (i + 1) + status
-
-  if(view){
-    $('clock').textContent = '中断 ' + fmt(row().wait)
-    return
-  }
-
-  const wait = last().f == null ? null : n - last().f
-  const lap = running()
-    ? '溶接 ' + fmt(n - last().s)
-    : '待機 ' + fmt(wait)
-
-  $('clock').textContent = '経過 ' + fmt(n) + '　' + lap
-}
-// 選択中のパスを表示し、操作できるボタンを切り替える。
-function draw(){
-  // 保存記録の閲覧時のみ、テンキーを案内文に置き換える。
-  $("keypad").hidden = view
-  $("notice").hidden = !view
-
-  // 入力中の欄だけ、確定前の文字列を表示する。
-  const p=row(), d=sheet()
-  tick()
-  for(const b of document.querySelectorAll('[data-k]')){
-    const k=b.dataset.k
-    b.disabled=view
-    b.classList.toggle('sel',key===k&&!view)
-    b.textContent=(key===k&&dirty?buf:target(k)[k])||'—'
-  }
-  const done=sheet().done
-  // 第1パス開始時の経過秒は0。未開始の場合だけ非表示にする。
-  $("finish").hidden = view || d.rows[0].s == null
-  $('finish').textContent=done?'完了解除':'試験体'+(i+1)+'完了'
-  $('finish').disabled=running()||!d.rows[0].f
-  $('start').disabled=view||running()||!!done
-  $('end').disabled=view||!running()
-  $('next').disabled=$('save').disabled=view||running()
-  $('read').disabled=running()
-  $('read').textContent=view?'閲覧終了':'記録読込'
-  $('pass').textContent='第'+(j+1)+'パス目'+(p.s==null?'（準備）':'')
-  $('prev').disabled=!j&&(!view||!i)
-  $('forward').disabled=j===d.rows.length-1&&(view?i===data.length-1:(!p.f||!!done))
-  $('slag').disabled=view
-  $('slag').textContent=(p.slag?'◉':'○')+' スラグ除去 '+(p.slag?'有':'無')
-  const duration = p.f == null ? null : p.f - p.s
-
-  $('times').textContent = '開始 ' + fmt(p.s)
-    + '　終了 ' + fmt(p.f)
-    + '　溶接 ' + fmt(duration)
-  const [v,h]=result(d,p)
-  $('speed').textContent=(v||'—')+' cm/分'
-  $('heat').textContent=(h||'—')+' kJ/cm'
-  for(const b of document.querySelectorAll('nav button'))b.disabled=view
-}
-// 編集中の数値を検査してから記録に反映する。
-function commit(){
-  if(!dirty)return true
-  if(buf&&(!Number.isFinite(+buf)||('be'.includes(key)?+buf>550:+buf<=0))){
-    alert('温度は0～550℃、その他は0より大きな数値です。')
-    return false
-  }
-  if(!buf&&'tl'.includes(key)&&sheet().rows[0].s!=null){
-    alert('計測後は寸法が必要です')
-    return false
-  }
-  target(key)[key]=buf?String(+buf):''
-  dirty=false
-  return true
+// 2-1　次のパスへは電流と電圧を引き継ぐ
+function パス作成(前回 = {}) {
+    return {
+        電流: 前回.電流 || "",
+        電圧: 前回.電圧 || "",
+        開始温度: "",
+        終了温度: "",
+        スラグ除去: false,
+        開始時刻: null,
+        終了時刻: null,
+        中断時間: null
+    };
 }
 
-// 数値欄を押したら直前の入力を確定し、新しい欄へ移る。
-for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>{
-  if(commit()){
-    key=b.dataset.k
-    draw()
-  }
+// 2-2　試験体が変わるときは板厚を入れ直す
+function 試験体作成(溶接長さ = "", 前回) {
+    return {
+        板厚: "",
+        溶接長さ: 溶接長さ,
+        パス一覧: [パス作成(前回)],
+        完了: false
+    };
 }
-// 画面と物理テンキーで共通の入力処理。
-function press(x){
-  if(view||$('exportBox').open)return
-  if(x==='Ent'){
-    if(commit()){
-      key=({t:'l',l:'a',a:'v',v:'b',b:'e',e:'a'})[key]
-      draw()
+
+// 配列は0から数え、画面とCSVでは1を足して表示する。
+let 試験体一覧 = [試験体作成()];
+let 試験体位置 = 0;
+let パス位置 = 0;
+let 計測基準 = null;   // 端末の時計から得たミリ秒
+let 閲覧中 = false;
+let 退避記録;
+let 選択欄 = "板厚";
+let 入力文字 = "";
+let 編集中 = false;
+
+// 2-3　過去のパスを表示していても、計測は常に最終パスで行う
+function 現在の試験体() {
+    return 試験体一覧[試験体位置];
+}
+
+function 表示パス() {
+    return 現在の試験体().パス一覧[パス位置];
+}
+
+function 最終パス() {
+    return 現在の試験体().パス一覧.at(-1);
+}
+
+function 溶接中判定() {
+    const パス = 最終パス();
+    return パス.開始時刻 != null && パス.終了時刻 == null;
+}
+
+function 寸法欄判定(項目) {
+    return 項目 === "板厚" || 項目 === "溶接長さ";
+}
+
+function 入力先(項目) {
+    if (寸法欄判定(項目)) {
+        return 現在の試験体();
     }
-    return
-  }
-  if(!dirty)buf=x==='≪'?target(key)[key]:''
-  dirty=true
-  if(x==='C')buf=''
-  else if(x==='≪')buf=buf.slice(0,-1)
-  else if(x==='.'||x===','){if(!buf.includes('.'))buf=(buf||'0')+'.'}
-  else if(buf.length<7)buf+=x
-  draw()
+    return 表示パス();
 }
 
-// テンキーを左上から順番に作る。Ent の縦幅は CSS で指定。
-for(const x of [...'789≪456C1230.,','Ent']){
-  const b=document.createElement('button')
-  b.textContent=x
-  b.onclick=()=>press(x)
-  document.querySelector('nav').append(b)
+//==================================================
+// 【3】時間・溶接速度・入熱量の計算
+//==================================================
+
+// 3-1　第1パスの開始を0秒として、秒未満を切り捨てる
+function 経過時間(現在時刻 = Date.now()) {
+    if (計測基準 === null) return 0;
+    return Math.floor((現在時刻 - 計測基準) / 1000);
 }
 
-// PCのキーボードも画面のテンキーと同じ関数に渡す。
-document.onkeydown=e=>{
-  const x=({Enter:'Ent',Backspace:'≪',Delete:'C',c:'C'})[e.key]||e.key
-  if(!e.ctrlKey&&!e.metaKey&&/^(Ent|≪|[0-9C.,])$/.test(x)){
-    e.preventDefault()
-    press(x)
-  }
+function 二桁(数値) {
+    return String(数値).padStart(2, "0");
 }
 
-// スラグ除去の有無を反転する。
-$('slag').onclick=()=>{
-  row().slag=!row().slag
-  draw()
-}
-// 準備済みの行があればその行を使う。
-function advance(){
-  if(last().f!=null)sheet().rows.push(blank(last()))
-  j=sheet().rows.length-1
+function 時間表示(合計秒) {
+    if (合計秒 == null) return "—";
+    const 分 = Math.floor(合計秒 / 60);
+    const 秒 = 合計秒 % 60;
+    return 二桁(分) + ":" + 二桁(秒);
 }
 
-// 前のパス。閲覧中は前の試験体にも戻れる。
-$('prev').onclick=()=>{
-  if(!commit())return
-  if(j)j--
-  else{
-    i--
-    j=sheet().rows.length-1
-  }
-  key='b'
-  draw()
+// 3-2　小数第1位に丸め、末尾の0も表示する
+function 小数丸め(数値) {
+    return (Math.round(数値 * 10 + 1e-9) / 10).toFixed(1);
 }
 
-// 次のパス。計測時は必要に応じて準備行を作る。
-$('forward').onclick=()=>{
-  if(!commit())return
-  if(j+1<sheet().rows.length)j++
-  else if(view){
-    i++
-    j=0
-  }
-  else advance()
-  key='b'
-  draw()
-}
-// 計測対象は表示中のパスから独立
-$('start').onclick=()=>{
-  const now=Date.now()
-  if(!commit())return
-  if(!sheet().t||!sheet().l)return alert('板厚と溶接長さを入力してください')
-  if(origin===null)origin=now
-  const s=Math.floor((now-origin)/1000)
-  advance()
-  if(j)sheet().rows[j-1].wait=s-sheet().rows[j-1].f
-  last().s=s
-  key='b'
-  draw()
-}
-// 溶接終了。表示中の行に関係なく最新パスの終了秒を記録する。
-$('end').onclick=()=>{
-  const f=elapsed()
-  if(f<=last().s)return alert('計測が1秒未満です。再度終了を押してください')
-  last().f=f
-  if(commit()){
-    j=sheet().rows.length-1
-    key='e'
-  }
-  draw()
-}
-// ＞ で次のパスを準備した場合だけ削除の注意を表示する
-function checkSpecimen(next){
-  const question=next
-    ? '試験体'+(i+2)+'の入力に進みますか？'
-    : '試験体'+(i+1)+'の計測を完了しますか？'
-  let note=next
-    ? '計測済みの記録は残ります。'
-    : '最後のパス終了時刻で計時を止めます。'
-  if(last().s==null){
-    note+='\nまだ開始していない第'+sheet().rows.length+'パスの入力は消えます。'
-  }
-  return confirm(question+'\n'+note)
-}
+// 3-3　Excel記録用紙の D22 → E22 と同じ順番で計算する
+function 計算結果(試験体, パス) {
+    if (パス.終了時刻 == null) return ["", ""];
 
-// 試験体完了と完了解除を同じボタンで切り替える。
-$('finish').onclick=()=>{
-  if(!commit())return
-  if(sheet().done){
-    if(confirm('完了を解除しますか？ 続けると休止中の時間も中断時間に含まれます。'))sheet().done=false
-  }else{
-    if(!checkSpecimen(false))return
-    if(!last().f)sheet().rows.pop()
-    j=sheet().rows.length-1
-    sheet().done=true
-  }
-  draw()
-}
-// 試験体を追加し、計時の基準をリセットする。
-$('next').onclick=()=>{
-  if(!commit()||!sheet().rows[0].f)return alert('最初のパスを完了してください')
-  if(!checkSpecimen(true))return
-  const previous=last().f?last():sheet().rows.at(-2)
-  if(!last().f)sheet().rows.pop()
-  data.push(sample(sheet().l,previous))
-  i++
-  j=0
-  origin=null
-  key='t'
-  draw()
-}
-// Excel向け UTF-8 BOM付きCSV。時間は記録用紙と同じ分・秒の別列
-const head = [
-  '試験体,板厚mm,溶接長さmm,パス',
-  '電流A,電圧V,速度cm/分,入熱量kJ/cm',
-  '開始温度℃,直後温度℃,開始分,開始秒',
-  '終了分,終了秒,溶接分,溶接秒',
-  '中断分,中断秒,スラグ除去'
-].join(',')
+    const 溶接時間 = パス.終了時刻 - パス.開始時刻;
 
-// 累積秒を記録用紙の分・秒の2列に分ける。
-const pair=n=>n==null?['','']:[Math.floor(n/60),n%60]
+    // mm → cm は10で割り、秒 → 分の換算で60を掛ける。
+    const 溶接速度 = 小数丸め(試験体.溶接長さ * 6 / 溶接時間);
 
-// 全試験体について、終了済みのパスだけを書き出す。
-$('save').onclick=()=>{
-  if(!commit())return
-  draw()
-  const lines=[head]
-  let missing=false
-  data.forEach((d,m)=>d.rows.forEach((p,n)=>{
-    if(p.f==null)return
-    if(!p.a||!p.v||!p.b||!p.e)missing=true
-    // 配列の順序は見出しとExcel側の列番号に合わせる。
-    lines.push([
-      m+1, d.t, d.l, n+1,
-      p.a, p.v,
-      ...result(d,p),
-      p.b, p.e,
-      ...pair(p.s),
-      ...pair(p.f),
-      ...pair(p.f-p.s),
-      ...pair(p.wait),
-      p.slag ? '有' : '無'
-    ].join(','))
-  }))
-  if(lines.length===1)return alert('終了したパスがありません')
-  const date=new Date()
-  const pad=x=>String(x).padStart(2,'0')
-  // 端末の現地時刻で年月日と時分を作る
-  const name = String(date.getFullYear()).slice(-2)
-    + pad(date.getMonth()+1)
-    + pad(date.getDate())
-    + '_'
-    + pad(date.getHours())
-    + pad(date.getMinutes())
-    + '_溶接試験体.csv'
-  const file=new File(['\uFEFF'+lines.join('\r\n')],name,{type:'text/csv'})
-  $('summary').textContent='終了済み '+(lines.length-1)+' パス'+(missing?'（未入力あり）':'')
-  $('filename').textContent=name
-  // OSの共有画面にCSV本体を渡す。
-  const payload={files:[file]}
-  const ok=!!navigator.canShare?.(payload)
-  $('share').disabled=!ok
-  $('hint').textContent = ok
-    ? '「ファイルに保存」でUSBメモリを選べます。メールも利用できます。'
-    : '保存したCSVはUSBメモリなどでPCへ移せます。'
-
-  // 端末へ保存。ダウンロード開始後に一時URLを解放する。
-  $('download').onclick=()=>{
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(file)
-    a.download=name
-    a.click()
-    setTimeout(()=>URL.revokeObjectURL(a.href),60000)
-  }
-
-  // 共有画面で利用者がキャンセルした場合は警告しない。
-  $('share').onclick=async()=>{
-    try{
-      await navigator.share(payload)
+    // 丸めた速度を使う。電流・電圧が空欄なら入熱量も空欄。
+    let 入熱量 = "";
+    if (パス.電流 && パス.電圧 && Number(溶接速度)) {
+        入熱量 = 小数丸め(
+            60 * パス.電流 * パス.電圧 / 溶接速度 / 1000
+        );
     }
-    catch(e){
-      if(e.name !== 'AbortError'){
-        alert('CSVを保存してメールに添付してください')
-      }
-    }
-  }
-  $('closeBox').onclick=()=>$('exportBox').close()
-  $('exportBox').showModal()
-}
-// 閲覧を終えると、読み込む前の入力状態に戻す。
-$('read').onclick=()=>{
-  if(!view){
-    $('file').value=''
-    $('file').click()
-    return
-  }
-  ;[data,i,j,origin,key,dirty,buf]=backup
-  view=false
-  draw()
-}
-// 読込前に全行を検査する。1行目の見出しも行番号に含める。
-function parseCSV(text){
-  const lines = text.trimEnd().split(/\r\n|\n|\r/)
-  const names = head.split(',')
-  const list = []
-  if(lines[0] !== head){
-    throw Error('CSV 1行目：見出しが違います。列の順序とUTF-8形式をご確認ください。')
-  }
-  if(lines.length === 1){
-    throw Error('CSV 2行目：測定データがありません。')
-  }
-  for(let r=1; r<lines.length; r++){
-    const c = lines[r].split(',')
-    const fail = reason => {
-      throw Error('CSV '+(r+1)+'行目：'+reason)
-    }
-    if(c.length !== 19){
-      fail('列数が'+c.length+'列です。A～Sの19列が必要です。')
-    }
-    // 未測定の温度、電流、電圧、入熱量、中断時間は空欄でよい。
-    for(let k=0; k<18; k++){
-      const label = String.fromCharCode(65+k)+'列（'+names[k]+'）'
-      if(!c[k]){
-        if([4,5,7,8,9,16,17].includes(k)) continue
-        fail(label+'が空欄です。')
-      }
-      if(!/^\d+(\.\d+)?$/.test(c[k]) || !Number.isFinite(+c[k])){
-        fail(label+'には数値を入力してください。')
-      }
-    }
-    // S列の空欄は「無」。元のファイルには書き込まない。
-    const slag = c[18].trim() || '無'
-    if(!['有','無'].includes(slag)){
-      fail('S列（スラグ除去）は「有」「無」または空欄にしてください。')
-    }
-    const id = +c[0]
-    if(id === list.length+1){
-      list.push({t:c[1], l:c[2], rows:[]})
-    }
-    if(!list.length || id !== list.length){
-      fail('A列（試験体番号）は1から順に付け、同じ試験体では同じ番号にしてください。')
-    }
-    const d = list.at(-1)
-    const expected = d.rows.length+1
-    if(+c[3] !== expected){
-      fail('試験体'+id+'のD列（パス）は'+expected+'のところが'+c[3]+'です。A列の試験体番号も確認してください。')
-    }
-    if(d.t !== c[1] || d.l !== c[2]){
-      fail('同じ試験体の板厚または溶接長さが変わっています。')
-    }
-    // 分と秒を合算し、画面で使う秒数に戻す。
-    const time = k => 60*c[k]+Number(c[k+1])
-    d.rows.push({
-      a:c[4],
-      v:c[5],
-      b:c[8],
-      e:c[9],
-      s:time(10),
-      f:time(12),
-      wait:c[16]==='' ? null : time(16),
-      slag:slag==='有'
-    })
-  }
-  return list
+    return [溶接速度, 入熱量];
 }
 
-// CSVの解析に成功してから、現在の入力状態を退避する。
-$('file').onchange = async()=>{
-  const file = $('file').files[0]
-  if(!file) return
-  try{
-    const list = parseCSV(await file.text())
-    backup = [data,i,j,origin,key,dirty,buf]
-    data = list
-    i = 0
-    j = 0
-    view = true
-    dirty = false
-    draw()
-  }catch(error){
-    alert(error.message)
-  }
+//==================================================
+// 【4】画面更新
+//==================================================
+
+// 4-1　黒い表示欄の上段は状態、下段は時間
+function 時計更新() {
+    const 試験体 = 現在の試験体();
+    const パス = 最終パス();
+    const 見出し = "試験体 " + (試験体位置 + 1) + "　";
+    const 状態欄 = 取得("status");
+    const 時計欄 = 取得("clock");
+
+    if (閲覧中) {
+        状態欄.textContent = 見出し + "閲覧専用";
+        時計欄.textContent = "中断 " + 時間表示(表示パス().中断時間);
+        return;
+    }
+
+    if (試験体.完了) {
+        状態欄.textContent = 見出し + "完了";
+        時計欄.textContent = "経過 " + 時間表示(パス.終了時刻);
+        return;
+    }
+
+    const 経過秒 = 経過時間();
+    let 内訳;
+    if (溶接中判定()) {
+        状態欄.textContent = 見出し + "第" + 試験体.パス一覧.length + "パス目溶接中";
+        内訳 = "溶接 " + 時間表示(経過秒 - パス.開始時刻);
+    } else {
+        状態欄.textContent = 見出し + "溶接待機中";
+        let 待機秒 = null;
+        if (パス.終了時刻 != null) 待機秒 = 経過秒 - パス.終了時刻;
+        内訳 = "待機 " + 時間表示(待機秒);
+    }
+    時計欄.textContent = "経過 " + 時間表示(経過秒) + "　" + 内訳;
 }
 
-// 起動処理。表示は0.2秒ごとに更新し、時間は端末の時計から求める。
-draw()
-setInterval(tick,200)
+// 4-2　黄色の入力欄だけ、確定前の文字を表示する
+function 数値欄更新() {
+    for (const 欄 of 数値欄一覧) {
+        const 項目 = 欄.dataset.k;
+        const 選択中 = 選択欄 === 項目;
+        欄.disabled = 閲覧中;
+        欄.classList.toggle("sel", 選択中 && !閲覧中);
+        let 値 = 入力先(項目)[項目];
+        if (選択中 && 編集中) 値 = 入力文字;
+        欄.textContent = 値 || "—";
+    }
+}
 
-// PCでファイルを直接開いた場合はオフライン登録を省略する。
-if(location.protocol !== 'file:' && 'serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js')
+// 4-3　押せるボタンを決める。disabled が true なら操作不可。
+function ボタン更新() {
+    const 試験体 = 現在の試験体();
+    const 先頭 = 試験体.パス一覧[0];
+    const 溶接中 = 溶接中判定();
+
+    完了ボタン.hidden = 閲覧中 || 先頭.開始時刻 == null;
+    完了ボタン.textContent = 試験体.完了 ? "完了解除" : "試験体" + (試験体位置 + 1) + "完了";
+    完了ボタン.disabled = 溶接中 || !先頭.終了時刻;
+    開始ボタン.disabled = 閲覧中 || 溶接中 || 試験体.完了;
+    終了ボタン.disabled = 閲覧中 || !溶接中;
+    試験体ボタン.disabled = 閲覧中 || 溶接中;
+    保存ボタン.disabled = 閲覧中 || 溶接中;
+    読込ボタン.disabled = 溶接中;
+    読込ボタン.textContent = 閲覧中 ? "閲覧終了" : "記録読込";
+    除去ボタン.disabled = 閲覧中;
+
+    // 閲覧時だけ、前後の試験体にも移動できる。
+    const 最後の行 = パス位置 === 試験体.パス一覧.length - 1;
+    if (閲覧中) {
+        前ボタン.disabled = パス位置 === 0 && 試験体位置 === 0;
+        次ボタン.disabled = 最後の行 && 試験体位置 === 試験体一覧.length - 1;
+    } else {
+        前ボタン.disabled = パス位置 === 0;
+        次ボタン.disabled = 最後の行 && (!表示パス().終了時刻 || 試験体.完了);
+    }
+
+    取得("keypad").hidden = 閲覧中;
+    取得("notice").hidden = !閲覧中;
+    for (const ボタン of document.querySelectorAll("nav button")) {
+        ボタン.disabled = 閲覧中;
+    }
+}
+
+// 4-4　表示しているパスの結果をまとめて更新する
+function 画面更新() {
+    時計更新();
+    数値欄更新();
+    ボタン更新();
+
+    const パス = 表示パス();
+    const 番号 = "第" + (パス位置 + 1) + "パス目";
+    取得("pass").textContent = 番号 + (パス.開始時刻 == null ? "（準備）" : "");
+    除去ボタン.textContent = パス.スラグ除去 ? "◉ スラグ除去 有" : "○ スラグ除去 無";
+
+    let 溶接秒 = null;
+    if (パス.終了時刻 != null) 溶接秒 = パス.終了時刻 - パス.開始時刻;
+    取得("times").textContent = "開始 " + 時間表示(パス.開始時刻)
+        + "　終了 " + 時間表示(パス.終了時刻)
+        + "　溶接 " + 時間表示(溶接秒);
+
+    const [溶接速度, 入熱量] = 計算結果(現在の試験体(), パス);
+    取得("speed").textContent = (溶接速度 || "—") + " cm/分";
+    取得("heat").textContent = (入熱量 || "—") + " kJ/cm";
+}
+
+//==================================================
+// 【5】数値入力とテンキー
+//==================================================
+
+// 5-1　空欄と温度の0℃を区別する
+function 入力確定() {
+    if (!編集中) return true;
+
+    const 数値 = Number(入力文字);
+    const 温度欄 = 選択欄 === "開始温度" || 選択欄 === "終了温度";
+    const 範囲外 = 温度欄 ? 数値 > 550 : 数値 <= 0;
+
+    if (入力文字 && (!Number.isFinite(数値) || 範囲外)) {
+        alert("温度は0～550℃、その他は0より大きな数値です。");
+        return false;
+    }
+    const 計測済み = 現在の試験体().パス一覧[0].開始時刻 != null;
+    if (!入力文字 && 寸法欄判定(選択欄) && 計測済み) {
+        alert("計測後は寸法が必要です");
+        return false;
+    }
+
+    入力先(選択欄)[選択欄] = 入力文字 ? String(数値) : "";
+    編集中 = false;
+    return true;
+}
+
+// 5-2　別の欄をタップするときは今の入力を先に確定する
+for (const 欄 of 数値欄一覧) {
+    欄.onclick = function () {
+        if (!入力確定()) return;
+        選択欄 = 欄.dataset.k;
+        画面更新();
+    };
+}
+
+// 5-3　画面のテンキーとPCのキーボードで共用する
+function テンキー処理(キー) {
+    if (閲覧中 || 保存画面.open) return;
+
+    if (キー === "Ent") {
+        if (!入力確定()) return;
+        選択欄 = 次の入力欄[選択欄];
+        画面更新();
+        return;
+    }
+
+    // 最初の数字で上書きする。末尾削除だけは元の値を使う。
+    if (!編集中) {
+        入力文字 = "";
+        if (キー === "≪") 入力文字 = 入力先(選択欄)[選択欄];
+    }
+    編集中 = true;
+
+    if (キー === "C") {
+        入力文字 = "";
+    } else if (キー === "≪") {
+        入力文字 = 入力文字.slice(0, -1);
+    } else if (キー === "." || キー === ",") {
+        if (!入力文字.includes(".")) 入力文字 = (入力文字 || "0") + ".";
+    } else if (入力文字.length < 7) {
+        入力文字 += キー;
+    }
+    画面更新();
+}
+
+// 5-4　左上の7から順にボタンを並べる
+for (const キー of [..."789≪456C1230.,", "Ent"]) {
+    const ボタン = document.createElement("button");
+    ボタン.textContent = キー;
+    ボタン.onclick = () => テンキー処理(キー);
+    document.querySelector("nav").append(ボタン);
+}
+
+document.onkeydown = function (操作) {
+    if (操作.ctrlKey || 操作.metaKey) return;
+    const 対応表 = { Enter: "Ent", Backspace: "≪", Delete: "C", c: "C" };
+    const キー = 対応表[操作.key] || 操作.key;
+    if (/^(Ent|≪|[0-9C.,])$/.test(キー)) {
+        操作.preventDefault();
+        テンキー処理(キー);
+    }
+};
+
+//==================================================
+// 【6】パスの切替と計測
+//==================================================
+
+除去ボタン.onclick = function スラグ切替() {
+    const パス = 表示パス();
+    パス.スラグ除去 = !パス.スラグ除去;
+    画面更新();
+};
+
+// 6-1　すでに準備行がある場合は、新しい行を追加しない
+function 次パス準備() {
+    const 一覧 = 現在の試験体().パス一覧;
+    if (最終パス().終了時刻 != null) {
+        一覧.push(パス作成(最終パス()));
+    }
+    パス位置 = 一覧.length - 1;
+}
+
+前ボタン.onclick = function 前パス表示() {
+    if (!入力確定()) return;
+    if (パス位置 > 0) {
+        パス位置--;
+    } else {
+        試験体位置--;
+        パス位置 = 現在の試験体().パス一覧.length - 1;
+    }
+    選択欄 = "開始温度";
+    画面更新();
+};
+
+次ボタン.onclick = function 次パス表示() {
+    if (!入力確定()) return;
+    if (パス位置 + 1 < 現在の試験体().パス一覧.length) {
+        パス位置++;
+    } else if (閲覧中) {
+        試験体位置++;
+        パス位置 = 0;
+    } else {
+        次パス準備();
+    }
+    選択欄 = "開始温度";
+    画面更新();
+};
+
+// 6-2　開始ボタンを押した瞬間を記録する
+開始ボタン.onclick = function パス開始() {
+    const 現在時刻 = Date.now();
+    if (!入力確定()) return;
+    const 試験体 = 現在の試験体();
+    if (!試験体.板厚 || !試験体.溶接長さ) {
+        alert("板厚と溶接長さを入力してください");
+        return;
+    }
+
+    if (計測基準 === null) 計測基準 = 現在時刻;
+    const 開始秒 = 経過時間(現在時刻);
+    次パス準備();
+
+    // 次のパスが始まったとき、前のパスの中断時間が確定する。
+    if (パス位置 > 0) {
+        const 前回 = 試験体.パス一覧[パス位置 - 1];
+        前回.中断時間 = 開始秒 - 前回.終了時刻;
+    }
+    最終パス().開始時刻 = 開始秒;
+    選択欄 = "開始温度";
+    画面更新();
+};
+
+// 6-3　温度の入力チェックより先に終了時刻を記録する
+終了ボタン.onclick = function パス終了() {
+    const 終了秒 = 経過時間();
+    if (終了秒 <= 最終パス().開始時刻) {
+        alert("計測が1秒未満です。再度終了を押してください");
+        return;
+    }
+    最終パス().終了時刻 = 終了秒;
+    if (入力確定()) {
+        パス位置 = 現在の試験体().パス一覧.length - 1;
+        選択欄 = "終了温度";
+    }
+    画面更新();
+};
+
+//==================================================
+// 【7】試験体の完了と切替
+//==================================================
+
+function 試験体確認(次へ進む) {
+    let 質問;
+    let 説明;
+    if (次へ進む) {
+        質問 = "試験体" + (試験体位置 + 2) + "の入力に進みますか？";
+        説明 = "計測済みの記録は残ります。";
+    } else {
+        質問 = "試験体" + (試験体位置 + 1) + "の計測を完了しますか？";
+        説明 = "最後のパス終了時刻で計時を止めます。";
+    }
+    if (最終パス().開始時刻 == null) {
+        const 番号 = 現在の試験体().パス一覧.length;
+        説明 += "\nまだ開始していない第" + 番号 + "パスの入力は消えます。";
+    }
+    return confirm(質問 + "\n" + 説明);
+}
+
+// 7-1　計測前の準備行は完了した試験体に含めない
+完了ボタン.onclick = function 完了切替() {
+    if (!入力確定()) return;
+    const 試験体 = 現在の試験体();
+    if (試験体.完了) {
+        if (confirm("完了を解除しますか？ 続けると休止中の時間も中断時間に含まれます。")) {
+            試験体.完了 = false;
+        }
+    } else {
+        if (!試験体確認(false)) return;
+        if (!最終パス().終了時刻) 試験体.パス一覧.pop();
+        パス位置 = 試験体.パス一覧.length - 1;
+        試験体.完了 = true;
+    }
+    画面更新();
+};
+
+// 7-2　新しい試験体では計測基準をリセットする
+試験体ボタン.onclick = function 次試験体() {
+    const 試験体 = 現在の試験体();
+    if (!入力確定() || !試験体.パス一覧[0].終了時刻) {
+        alert("最初のパスを完了してください");
+        return;
+    }
+    if (!試験体確認(true)) return;
+    if (!最終パス().終了時刻) 試験体.パス一覧.pop();
+
+    試験体一覧.push(試験体作成(試験体.溶接長さ, 最終パス()));
+    試験体位置++;
+    パス位置 = 0;
+    計測基準 = null;
+    選択欄 = "板厚";
+    画面更新();
+};
+
+//==================================================
+// 【8】CSV作成と保存
+//==================================================
+
+// 8-1　第7号・Excel転記マクロと共通の19列
+const CSV見出し = [
+    "試験体,板厚mm,溶接長さmm,パス",
+    "電流A,電圧V,速度cm/分,入熱量kJ/cm",
+    "開始温度℃,直後温度℃,開始分,開始秒",
+    "終了分,終了秒,溶接分,溶接秒",
+    "中断分,中断秒,スラグ除去"
+].join(",");
+
+function 分秒分割(合計秒) {
+    if (合計秒 == null) return ["", ""];
+    return [Math.floor(合計秒 / 60), 合計秒 % 60];
+}
+
+// 8-2　1パスを1行にする。... は配列の中身を別々の列に展開する。
+function 記録行作成(試験体, パス, 試験体番号, パス番号) {
+    const [溶接速度, 入熱量] = 計算結果(試験体, パス);
+    return [
+        試験体番号, 試験体.板厚, 試験体.溶接長さ, パス番号,
+        パス.電流, パス.電圧, 溶接速度, 入熱量,
+        パス.開始温度, パス.終了温度,
+        ...分秒分割(パス.開始時刻),
+        ...分秒分割(パス.終了時刻),
+        ...分秒分割(パス.終了時刻 - パス.開始時刻),
+        ...分秒分割(パス.中断時間),
+        パス.スラグ除去 ? "有" : "無"
+    ].join(",");
+}
+
+function 保存名作成() {
+    const 日時 = new Date();
+    return String(日時.getFullYear()).slice(-2)
+        + 二桁(日時.getMonth() + 1)
+        + 二桁(日時.getDate()) + "_"
+        + 二桁(日時.getHours())
+        + 二桁(日時.getMinutes()) + "_溶接試験体.csv";
+}
+
+// 8-3　全試験体を順に調べ、終了済みのパスだけを書き出す
+保存ボタン.onclick = function 記録保存() {
+    if (!入力確定()) return;
+    画面更新();
+    const 行一覧 = [CSV見出し];
+    let 未入力あり = false;
+
+    for (const [位置, 試験体] of 試験体一覧.entries()) {
+        for (const [行, パス] of 試験体.パス一覧.entries()) {
+            if (パス.終了時刻 == null) continue;
+            if (!パス.電流 || !パス.電圧 || !パス.開始温度 || !パス.終了温度) {
+                未入力あり = true;
+            }
+            行一覧.push(記録行作成(試験体, パス, 位置 + 1, 行 + 1));
+        }
+    }
+    if (行一覧.length === 1) {
+        alert("終了したパスがありません");
+        return;
+    }
+
+    // Excel用に先頭にBOMを付け、改行はWindowsのCRLFにする。
+    const 本文 = "\uFEFF" + 行一覧.join("\r\n");
+    const 保存名 = 保存名作成();
+    const ファイル = new File([本文], 保存名, { type: "text/csv" });
+    取得("summary").textContent = "終了済み " + (行一覧.length - 1)
+        + " パス" + (未入力あり ? "（未入力あり）" : "");
+    取得("filename").textContent = 保存名;
+    保存方法選択(ファイル);
+};
+
+// 8-4　端末へのダウンロード、またはOSの共有画面へ渡す
+function 保存方法選択(ファイル) {
+    const 共有内容 = { files: [ファイル] };
+    const 共有可能 = navigator.canShare?.(共有内容);
+    取得("share").disabled = !共有可能;
+    取得("hint").textContent = 共有可能
+        ? "「ファイルに保存」でUSBメモリを選べます。メールも利用できます。"
+        : "保存したCSVはUSBメモリなどでPCへ移せます。";
+
+    取得("download").onclick = function CSVダウンロード() {
+        const リンク = document.createElement("a");
+        リンク.href = URL.createObjectURL(ファイル);
+        リンク.download = ファイル.name;
+        リンク.click();
+        setTimeout(() => URL.revokeObjectURL(リンク.href), 60000);
+    };
+
+    取得("share").onclick = async function CSV共有() {
+        try {
+            await navigator.share(共有内容);
+        } catch (エラー) {
+            if (エラー.name !== "AbortError") {
+                alert("CSVを保存してメールに添付してください");
+            }
+        }
+    };
+    取得("closeBox").onclick = () => 保存画面.close();
+    保存画面.showModal();
+}
+
+//==================================================
+// 【9】CSVの検査と読込
+//==================================================
+
+// 9-1　列番号はExcelのA列が0、S列が18
+function CSV解析(本文) {
+    const 行一覧 = 本文.trimEnd().split(/\r\n|\n|\r/);
+    const 列名 = CSV見出し.split(",");
+    const 記録 = [];
+
+    if (行一覧[0] !== CSV見出し) {
+        throw Error("CSV 1行目：見出しが違います。列の順序とUTF-8形式をご確認ください。");
+    }
+    if (行一覧.length === 1) {
+        throw Error("CSV 2行目：測定データがありません。");
+    }
+
+    for (let 行 = 1; 行 < 行一覧.length; 行++) {
+        const 値 = 行一覧[行].split(",");
+
+        function 読込エラー(理由) {
+            throw Error("CSV " + (行 + 1) + "行目：" + 理由);
+        }
+
+        if (値.length !== 19) {
+            読込エラー("列数が" + 値.length + "列です。A～Sの19列が必要です。");
+        }
+
+        // 電流、電圧、入熱量、温度、中断分・秒は空欄のままでもよい。
+        for (let 列 = 0; 列 < 18; 列++) {
+            const 見出し = String.fromCharCode(65 + 列) + "列（" + 列名[列] + "）";
+            if (!値[列]) {
+                if ([4, 5, 7, 8, 9, 16, 17].includes(列)) continue;
+                読込エラー(見出し + "が空欄です。");
+            }
+            if (!/^\d+(\.\d+)?$/.test(値[列]) || !Number.isFinite(Number(値[列]))) {
+                読込エラー(見出し + "には数値を入力してください。");
+            }
+        }
+
+        const 除去 = 値[18].trim() || "無";
+        if (除去 !== "有" && 除去 !== "無") {
+            読込エラー("S列（スラグ除去）は「有」「無」または空欄にしてください。");
+        }
+
+        // A列が次の試験体番号に変わったら、新しいパス一覧を作る。
+        const 番号 = Number(値[0]);
+        if (番号 === 記録.length + 1) {
+            記録.push({ 板厚: 値[1], 溶接長さ: 値[2], パス一覧: [] });
+        }
+        if (!記録.length || 番号 !== 記録.length) {
+            読込エラー("A列（試験体番号）は1から順に付け、同じ試験体では同じ番号にしてください。");
+        }
+        const 試験体 = 記録.at(-1);
+        const 予定番号 = 試験体.パス一覧.length + 1;
+        if (Number(値[3]) !== 予定番号) {
+            読込エラー("試験体" + 番号 + "のD列（パス）は" + 予定番号
+                + "のところが" + 値[3] + "です。A列の試験体番号も確認してください。");
+        }
+        if (試験体.板厚 !== 値[1] || 試験体.溶接長さ !== 値[2]) {
+            読込エラー("同じ試験体の板厚または溶接長さが変わっています。");
+        }
+
+        // 横に並ぶ分・秒の2列を合算する。速度と入熱量は表示時に再計算。
+        function 秒換算(分の列) {
+            return 60 * 値[分の列] + Number(値[分の列 + 1]);
+        }
+
+        試験体.パス一覧.push({
+            電流: 値[4],
+            電圧: 値[5],
+            開始温度: 値[8],
+            終了温度: 値[9],
+            開始時刻: 秒換算(10),
+            終了時刻: 秒換算(12),
+            中断時間: 値[16] === "" ? null : 秒換算(16),
+            スラグ除去: 除去 === "有"
+        });
+    }
+    return 記録;
+}
+
+// 9-2　閲覧を終えると元の測定画面に戻る
+読込ボタン.onclick = function 閲覧切替() {
+    if (!閲覧中) {
+        ファイル欄.value = "";
+        ファイル欄.click();
+        return;
+    }
+
+    [試験体一覧, 試験体位置, パス位置, 計測基準, 選択欄, 編集中, 入力文字] = 退避記録;
+    閲覧中 = false;
+    画面更新();
+};
+
+// 9-3　全行の検査が成功したときだけ表示を切り替える
+ファイル欄.onchange = async function 記録読込() {
+    const ファイル = ファイル欄.files[0];
+    if (!ファイル) return;
+
+    try {
+        const 記録 = CSV解析(await ファイル.text());
+        退避記録 = [試験体一覧, 試験体位置, パス位置, 計測基準, 選択欄, 編集中, 入力文字];
+        試験体一覧 = 記録;
+        試験体位置 = 0;
+        パス位置 = 0;
+        閲覧中 = true;
+        編集中 = false;
+        画面更新();
+    } catch (エラー) {
+        alert(エラー.message);
+    }
+};
+
+//==================================================
+// 【10】起動処理
+//==================================================
+
+画面更新();
+
+// 0.2秒ごとに表示を更新。経過秒は端末の時計から求める。
+setInterval(時計更新, 200);
+
+// PCでHTMLを直接開いた場合は、オフライン登録を省略する。
+if (location.protocol !== "file:" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js");
 }
