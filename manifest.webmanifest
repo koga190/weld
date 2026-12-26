@@ -1,0 +1,23 @@
+{
+  "name": "溶接パス間温度測定",
+  "short_name": "パス間温度",
+
+  "display": "standalone",
+  "start_url": "./",
+
+  "icons": [
+    {
+      "src": "192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+
+  "theme_color": "#123450",
+  "background_color": "#f8fcff"
+}

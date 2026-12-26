@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<!-- ホーム画面用の名称とアイコンは manifest.webmanifest に指定 -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="512.png">
+<title>溶接パス間温度測定</title>
+<style>
+/* iPhoneでも閲覧中の測定値を通常と同じ文字色で表示 */
+button[data-k]:disabled,
+#slag:disabled {
+  opacity: 1;
+  color: #18364d;
+  -webkit-text-fill-color: #18364d;
+}
+
+/* テンキーと同じ高さを確保して下端の操作位置を維持 */
+#keypad[hidden] {
+  display: none;
+}
+
+#notice:not([hidden]) {
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  height: calc(4 * clamp(42px, 6.3svh, 56px) + 29px);
+  background: #c3e8f6;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 23px;
+  color: #003e74;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 画面全体の標準文字と背景色 */
+body {
+  margin: 0;
+  background: #e6edf4;
+  color: #18364d;
+  font: 16px system-ui;
+  font-variant-numeric: tabular-nums;
+}
+
+/* スマホ画面の最大幅と上下の余白 */
+main {
+  max-width: 370px;
+  margin: auto;
+  background: #f8fcff;
+  padding: max(6px,env(safe-area-inset-top)) 8px max(6px,env(safe-area-inset-bottom));
+  display: grid;
+  gap: 6px;
+}
+
+h1,section,nav {
+  background: #c3e8f6;
+  margin: 0;
+  padding: 7px;
+  border-radius: 6px;
+}
+
+/* 画面タイトル */
+h1 {
+  text-align: center;
+  color: #003e74;
+  font-size: 22px;
+  padding: 4px;
+}
+
+div,footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+/* すべてのボタンの基本形 */
+button {
+  touch-action: manipulation;
+  background: white;
+  color: inherit;
+  font: bold 17px system-ui;
+  border: 1px solid #88a6ba;
+  border-radius: 5px;
+  min-height: 42px;
+  flex: 1;
+  padding: 2px;
+  box-shadow: 0 2px #16384b28;
+}
+
+button:disabled {
+  opacity: .48;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+/* 入力欄とテンキーの文字サイズ */
+[data-k],nav button {
+  font-size: 22px;
+}
+
+button.sel {
+  background: #fff8bf;
+  outline: 2px solid #006eba;
+}
+
+/* 上部の黒枠。計測中の状態を表示 */
+header {
+  background: #112636;
+  color: #fff;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 14px;
+}
+
+/* 経過時間、溶接時間、待機時間 */
+#clock {
+  color: #92edd6;
+  font-size: 15px;
+}
+
+/* 中央のパス別データ */
+section {
+  display: grid;
+  gap: 6px;
+}
+
+/* スラグ除去ボタン */
+#slag {
+  background: #fff1c9;
+  font-size: 15px;
+  min-height: 36px;
+  flex: none;
+  padding: 0 10px;
+}
+
+/* テンキーの4列配置 */
+nav {
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  gap: 5px;
+}
+
+nav button {
+  height: clamp(42px,6.3svh,56px);
+}
+
+/* 4番目は末尾削除、8番目はクリア */
+nav button:nth-child(4) {
+  background: #a9d0ee;
+}
+
+nav button:nth-child(8) {
+  background: #ffe3cd;
+}
+
+/* Ent は右下の2段分 */
+nav button:last-child {
+  grid-area: 3/4/5/5;
+  height: auto;
+  background: #2677ba;
+  color: white;
+}
+
+/* 下段の操作ボタンとパス開始・終了 */
+footer button,#start,#end {
+  background: #337521;
+  color: white;
+}
+
+#end {
+  background: #ce2828;
+}
+
+#next {
+  background: #ffe747;
+  color: #203242;
+}
+
+footer button {
+  font-size: 15px;
+}
+
+/* 第〇パス目の文字サイズ。大きくする例は 22px */
+#pass {
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 前後のパスに移動するボタン */
+#prev,#forward {
+  max-width: 63px;
+}
+
+small {
+  font-size: 14px;
+}
+
+/* 試験体完了ボタン */
+#finish {
+  float: right;
+  background: #ffe687;
+  font-size: 16px;
+  color: #102436;
+  padding: 3px 6px;
+  min-height: 40px;
+}
+
+header {
+  display: flow-root;
+}
+
+/* 記録保存のダイアログ */
+dialog {
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  max-width: 94vw;
+}
+
+dialog button {
+  display: block;
+  margin: 10px auto;
+  width: 100%;
+  padding: 6px;
+}
+
+dialog::backdrop {
+  background: #10203588;
+}
+
+/* パス終了までは操作不可。文字の濃さは保つ */
+#finish:disabled {
+  opacity: 1;
+  background: #dce4ec;
+  color: #24384b;
+  -webkit-text-fill-color: #24384b;
+  border: 2px dashed #76899a;
+}
+
+/* 幅350px以下の端末だけ文字を小さくする */
+@media(max-width:350px) {
+  #clock {
+    font-size: 13px;
+  }
+
+  #finish {
+    font-size: 14px;
+  }
+
+}
+
+</style>
+
+</head>
+<body>
+  <main>
+    <h1>溶接パス間温度測定</h1>
+
+    <!-- 試験体の寸法。data-k は app.js の入力項目名 -->
+    <div>
+      板厚
+      <button data-k="t"></button>
+      溶接長さ
+      <button data-k="l"></button>
+      mm
+    </div>
+
+    <!-- 計時と試験体の完了操作 -->
+    <header>
+      <button id="finish" hidden></button>
+      <div id="status"></div>
+      <div id="clock"></div>
+    </header>
+    <div>
+
+      <button id="start">パス開始</button>
+      <button id="end">パス終了</button>
+    </div>
+
+    <!-- 表示パスの選択、電流・電圧、測定温度と計算結果 -->
+    <section>
+      <div>
+
+        <button id="prev">＜</button>
+
+        <!-- 第〇パス目。内容は app.js の draw 関数で更新 -->
+        <strong id="pass"></strong>
+        <button id="forward">＞</button>
+      </div>
+      <div>
+        電流
+        <button data-k="a"></button>
+        A　電圧
+        <button data-k="v"></button>
+        V
+      </div>
+      <div>
+        パス間温度（℃）
+        <button id="slag"></button>
+      </div>
+      <div>
+        開始
+        <button data-k="b"></button>
+        終了
+        <button data-k="e"></button>
+      </div>
+      <small id="times"></small>
+      <div>
+        溶接速度
+        <strong id="speed"></strong>
+      </div>
+      <div>
+        入熱量
+        <strong id="heat"></strong>
+      </div>
+    </section>
+
+    <!-- テンキーの各ボタンは app.js で生成 -->
+    <nav id="keypad"></nav>
+
+    <!-- 保存記録の閲覧中はテンキーをこの案内に置き換える -->
+    <aside id="notice" hidden>
+      <strong>編集できません</strong>
+      <small>＜ ＞ で記録を確認できます</small>
+    </aside>
+
+    <!-- 下段の操作ボタン -->
+    <footer>
+      <button id="read">記録読込</button>
+      <button id="next">次試験体</button>
+      <button id="save">記録保存</button>
+    </footer>
+    <input type="file" hidden id="file" accept=".csv,text/csv">
+  </main>
+
+  <!-- 記録保存を押したときに表示する画面 -->
+  <dialog id="exportBox">
+    <strong id="summary"></strong>
+    <p id="filename"></p>
+    <button id="download">CSVを保存</button>
+    <button id="share">共有・ファイルに保存</button>
+    <small id="hint"></small>
+    <button id="closeBox">閉じる</button>
+  </dialog>
+
+  <!-- すべての部品を配置した後に処理を開始 -->
+  <script src="app.js"></script>
+</body>
+</html>
